@@ -1,0 +1,57 @@
+name: render
+# Renders the videos the content engine hands over, then starts the engine again to finish them.
+# The engine itself is private: this checks it out at run time, so nothing but this file lives here.
+# Logs name renders by a hash only. Started by the engine (workflow_dispatch); nothing else runs it.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: What asked for this run
+        required: false
+        default: manual
+concurrency:
+  group: render
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      ENGINE_TOKEN_KEY: ${{ secrets.ENGINE_TOKEN_KEY }}
+      RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+      FACTORY_REPO: Manas-Content-Engine/factory
+      LOG_LEVEL: warn
+    steps:
+      - name: The engine's code (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: ffmpeg and fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-noto-color-emoji > /dev/null
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Chrome for rendering (cached)
+        uses: actions/cache@v4
+        with:
+          path: packages/templates/node_modules/.remotion
+          key: remotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --silent browser > /dev/null
+      - name: Google sign-in for Drive
+        env:
+          GOOGLE_TOKEN_ENC: ${{ secrets.GOOGLE_TOKEN_ENC }}
+        run: |
+          test -n "$GOOGLE_TOKEN_ENC" || { echo "::error::GOOGLE_TOKEN_ENC is missing. Run pnpm engine online render-repo on the laptop."; exit 1; }
+          printf '%s' "$GOOGLE_TOKEN_ENC" > "$RUNNER_TEMP/google-token.enc"
+          echo "GOOGLE_TOKEN_FILE=$RUNNER_TEMP/google-token.enc" >> "$GITHUB_ENV"
+      - name: Render
+        run: pnpm --silent cloud render
