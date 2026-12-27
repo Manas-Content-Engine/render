@@ -1,12 +1,15 @@
 name: engine-job
 # The content engine's own run, here because a public repo's Actions minutes are free (RENDER.md). The engine is
 # private: this checks it out at run time with the render bridge token, so nothing but this file lives here.
-# Each run pulls the engine's copy from its storage, replays what you asked for in the online dashboard, makes,
-# posts and reads numbers as due, and pushes the copy back. The online dashboard starts it; nothing else does.
+# Each run pulls the engine's copy from its storage, replays what you asked for in the online dashboard, makes
+# videos as due, and pushes the copy back. The online dashboard and this repo's render and motion workflows start it.
 #
 # This repo's logs are public, so the run prints nothing of the engine's: what you asked for is read from the event
 # file (never put in an env or a command line), and the engine's whole output goes to a file that is kept in the
 # engine's storage (`pnpm cloud logs` on the laptop prints the newest). The log here says only finished or failed.
+#
+# Runs here upload nothing (ENGINE_NO_UPLOADS: every upload sees Pause all): they make, render and animate videos,
+# research and replay the dashboard's clicks. Posting stays with the private repo's engine-job (RENDER.md).
 on:
   workflow_dispatch:
     inputs:
@@ -47,8 +50,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
       ENGINE_TOKEN_KEY: ${{ secrets.ENGINE_TOKEN_KEY }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
       CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
@@ -56,7 +57,6 @@ jobs:
       PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
       APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
       # Renders and moving pictures go to this same repo's render and motion workflows.
       RENDER_REPO: ${{ github.repository }}
@@ -65,6 +65,8 @@ jobs:
       RENDER_FALLBACK_MINUTES: "6000"
       ENGINE_JOB_REPO: ${{ github.repository }}
       LOCK_CHECK_TOKEN: ${{ github.token }}
+      # Every upload sees Pause all, and the dashboard's schedule asks for no upload or numbers runs.
+      ENGINE_NO_UPLOADS: "1"
       TZ: Asia/Kolkata
     steps:
       - name: The engine's code (private)
@@ -102,21 +104,13 @@ jobs:
       - name: Claude Code (for the brains that run on your Claude plan)
         if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
         run: npm install -g @anthropic-ai/claude-code > /dev/null 2>&1
-      - name: Google sign-in (YouTube uploads)
-        env:
-          GOOGLE_TOKEN_ENC: ${{ secrets.GOOGLE_TOKEN_ENC }}
-        run: |
-          test -n "$GOOGLE_TOKEN_ENC" || { echo "::error::The GOOGLE_TOKEN_ENC secret is missing here (RENDER.md, engine runs)."; exit 1; }
-          printf '%s' "$GOOGLE_TOKEN_ENC" > "$RUNNER_TEMP/google-token.enc"
-          echo "GOOGLE_TOKEN_FILE=$RUNNER_TEMP/google-token.enc" >> "$GITHUB_ENV"
       - name: Run the engine (its output is kept in the engine's storage, not here)
         run: |
           set -f
           input() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
           ARGS=""
           if [ "$(input daily)" = "true" ]; then ARGS="$ARGS --daily"; fi
-          if [ "$(input post)" = "true" ]; then ARGS="$ARGS --post"; fi
-          if [ "$(input metrics)" = "true" ]; then ARGS="$ARGS --metrics"; fi
+          # Uploads and reading post numbers need a channel sign-in, which runs here don't hold.
           if [ "$(input track)" = "true" ]; then ARGS="$ARGS --track"; fi
           THEN="$(input then)"
           if [ -n "$THEN" ]; then ARGS="$ARGS -- $THEN"; fi
