@@ -1,0 +1,77 @@
+name: motion-share
+# Hands the newest moving clips (and the motion status) to Claude for a sample, encrypted with Claude's public key
+# below, as a short-lived artifact. Only the holder of the matching private key can open them, so the public artifact
+# shows nothing. Started by hand (workflow_dispatch); reads only the motion hand-over in the engine's storage.
+on:
+  workflow_dispatch:
+    inputs:
+      count:
+        description: How many of the newest clips
+        required: false
+        default: "3"
+permissions:
+  contents: read
+jobs:
+  share:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+      COUNT: ${{ inputs.count }}
+    steps:
+      - name: The engine's code (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: The newest clips and the motion status
+        run: |
+          cat > .share.mts <<'TS'
+          import { mkdirSync, writeFileSync } from "node:fs";
+          import { renderStoreFromEnv } from "./apps/web/server/cloud/store-client.ts";
+          const drive = renderStoreFromEnv(process.cwd(), process.env, () => {});
+          mkdirSync("share", { recursive: true });
+          const done = (await drive.list("Content Engine/_engine/motion/done")).filter((f) => f.name.endsWith(".mp4")).sort((a, b) => (b.modifiedTime ?? "").localeCompare(a.modifiedTime ?? "")).slice(0, Number(process.env.COUNT || 3));
+          for (const [i, f] of done.entries()) writeFileSync(`share/clip-${i + 1}.mp4`, await drive.download(f.id));
+          const status = (await drive.list("Content Engine/_engine/motion")).find((f) => f.name === "status.json");
+          if (status) writeFileSync("share/status.json", await drive.download(status.id));
+          console.log(`${done.length} clip(s)`);
+          TS
+          pnpm exec tsx .share.mts
+      - name: Encrypt for Claude
+        run: |
+          cat > "$RUNNER_TEMP/claude.pem" <<'PEM'
+          -----BEGIN PUBLIC KEY-----
+          MIIBojANBgkqhkiG9w0BAQEFAAOCAY8AMIIBigKCAYEA+UEsH2r4LGLEVl+ZSqbU
+          MUixMn+LqWkAE8YKim/CWmGiCS1NHGJzbW7RCayhMJs0O5cSAMqw7C+27cSsr2Jc
+          sN+GR+ZVDxCQJ2qNdvE194zrot5y39OiHhZPLHP2YnR1it7EACOYIr0Z+14g1faL
+          JWCkA1F4L6hA1Y68BDbl0nWSiRSrUX07rCJXs2TOkpN7Aqb7AHBMCqZzRAKQFoPg
+          KpyTGe2lYNzFFttJMuwVsid3yLOxmkn+zpsOWpvFFVM3/BYWLg734f8CcWzGuh7D
+          gKAsecQpwCpUveXCVROiDqoltXCyZw0EPzRvIUHUZouPbD6xayLoTu4BvXhVsO3c
+          fopZeNHRdzdZG0I9JyBYNsyL4f7oRjAcm+hLVpBw1Xdl008HFjVCYe9udxSHKvfL
+          BNW/MJcLve3+OE82vqaJyGm2F4531tMb0kT0uD+hHyqb7vjJf5kUcRdsgIKdW8WS
+          3W3kip+UMXwj0JRef4lo6OPnUIbH1dgTjMGtGGsJ8kAhAgMBAAE=
+          -----END PUBLIC KEY-----
+          PEM
+          sed -i 's/^ *//' "$RUNNER_TEMP/claude.pem"
+          mkdir -p out
+          for f in share/*; do
+            n=$(basename "$f")
+            openssl rand -hex 32 > "$RUNNER_TEMP/k"
+            openssl enc -aes-256-cbc -pbkdf2 -salt -in "$f" -out "out/$n.enc" -pass "file:$RUNNER_TEMP/k"
+            openssl pkeyutl -encrypt -pubin -inkey "$RUNNER_TEMP/claude.pem" -in "$RUNNER_TEMP/k" -out "out/$n.key"
+            rm "$f" "$RUNNER_TEMP/k"
+          done
+          ls out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: motion-share
+          path: out/
+          retention-days: 2
