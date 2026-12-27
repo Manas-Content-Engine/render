@@ -35,6 +35,10 @@ on:
         description: "One engine command to run after the clicks, e.g. brains"
         required: false
         default: ""
+      ref:
+        description: "For tests: a branch of the engine to run instead of main"
+        required: false
+        default: ""
 # One run at a time on the online copy. A run waiting here picks up every click made before it starts.
 concurrency:
   group: engine-data
@@ -72,6 +76,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: Manas-Content-Engine/factory
+          ref: ${{ inputs.ref }}
           token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
           persist-credentials: false
       - uses: pnpm/action-setup@v4
