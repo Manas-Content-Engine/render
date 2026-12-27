@@ -1,0 +1,52 @@
+name: motion
+# Turns the pictures the content engine hands over into short moving clips on a free Kaggle GPU (MOTION.md), then
+# starts the engine again to finish those videos. The engine itself is private: this checks it out at run time.
+# Logs name clips by a hash only. Started by the engine when pictures wait (workflow_dispatch), and every two hours
+# so a Kaggle run is collected even if no one asks.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: What asked for this run
+        required: false
+        default: manual
+  schedule:
+    - cron: "17 */2 * * *"
+concurrency:
+  group: motion
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  motion:
+    runs-on: ubuntu-latest
+    # Kaggle runs take hours: this job waits for one, then leaves it for the next run if it's still going.
+    timeout-minutes: 350
+    env:
+      RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+      FACTORY_REPO: Manas-Content-Engine/factory
+      LOG_LEVEL: warn
+      # Kaggle's keys live only here. Without them every picture carries on as a still.
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+      MOTION_MAX_WAIT_MIN: "330"
+    steps:
+      - name: The engine's code (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: ffmpeg
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: Kaggle's command (newest, so Kaggle's changes reach this run)
+        run: pip install -q --upgrade kaggle
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Moving pictures
+        run: pnpm --silent cloud motion
