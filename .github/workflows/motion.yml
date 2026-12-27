@@ -25,6 +25,8 @@ jobs:
     env:
       RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
       FACTORY_REPO: Manas-Content-Engine/factory
+      # The engine's own runs are in this repo too (engine-job.yml), so it starts them here.
+      ENGINE_JOB_REPO: ${{ github.repository }}
       LOG_LEVEL: warn
       # Kaggle's keys live only here. Without them every picture carries on as a still.
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}

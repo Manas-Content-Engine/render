@@ -22,6 +22,8 @@ jobs:
       # The only secret here: it checks out the engine and opens only the render hand-over in the engine's storage.
       RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
       FACTORY_REPO: Manas-Content-Engine/factory
+      # The engine's own runs are in this repo too (engine-job.yml), so it starts them here.
+      ENGINE_JOB_REPO: ${{ github.repository }}
       LOG_LEVEL: warn
     steps:
       - name: The engine's code (private)
