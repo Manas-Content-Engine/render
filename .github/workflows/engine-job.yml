@@ -128,6 +128,8 @@ jobs:
           code=$?
           set -e
           pnpm --silent cloud save-log "$LOG" > /dev/null 2>&1 || echo "::warning::Couldn't keep this run's log in the engine's storage."
+          # Lines the engine marks PUBLIC carry numbers only (e.g. engine write-test's scores), so they may show here.
+          grep '^PUBLIC: ' "$LOG" | cut -c9- || true
           rm -f "$LOG"
           if [ "$code" -ne 0 ]; then echo "::error::The engine's run failed (exit $code). Its log is in the engine's storage: pnpm cloud logs."; exit "$code"; fi
           echo "The engine's run finished."
