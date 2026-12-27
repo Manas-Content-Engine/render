@@ -1,0 +1,132 @@
+name: engine-job
+# The content engine's own run, here because a public repo's Actions minutes are free (RENDER.md). The engine is
+# private: this checks it out at run time with the render bridge token, so nothing but this file lives here.
+# Each run pulls the engine's copy from its storage, replays what you asked for in the online dashboard, makes,
+# posts and reads numbers as due, and pushes the copy back. The online dashboard starts it; nothing else does.
+#
+# This repo's logs are public, so the run prints nothing of the engine's: what you asked for is read from the event
+# file (never put in an env or a command line), and the engine's whole output goes to a file that is kept in the
+# engine's storage (`pnpm cloud logs` on the laptop prints the newest). The log here says only finished or failed.
+on:
+  workflow_dispatch:
+    inputs:
+      reason:
+        description: What asked for this run
+        required: false
+        default: manual
+      daily:
+        description: Also run the daily loop
+        type: boolean
+        default: false
+      post:
+        description: Also upload what's due
+        type: boolean
+        default: false
+      metrics:
+        description: Also read the numbers due for recent posts
+        type: boolean
+        default: false
+      track:
+        description: Also run the competitor and trend tracker
+        type: boolean
+        default: false
+      then:
+        description: "One engine command to run after the clicks, e.g. brains"
+        required: false
+        default: ""
+# One run at a time on the online copy. A run waiting here picks up every click made before it starts.
+concurrency:
+  group: engine-data
+  cancel-in-progress: false
+permissions:
+  contents: read
+  # To see whether a run holding the online copy's lock has ended (a cancelled run can't release it).
+  actions: read
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+      ENGINE_TOKEN_KEY: ${{ secrets.ENGINE_TOKEN_KEY }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      PEXELS_API_KEY: ${{ secrets.PEXELS_API_KEY }}
+      PIXABAY_API_KEY: ${{ secrets.PIXABAY_API_KEY }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      YOUTUBE_API_KEY: ${{ secrets.YOUTUBE_API_KEY }}
+      APIFY_TOKEN: ${{ secrets.APIFY_TOKEN }}
+      # Renders and moving pictures go to this same repo's render and motion workflows.
+      RENDER_REPO: ${{ github.repository }}
+      RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+      # Rendering in this job when the render workflow is down costs no minutes here, so the monthly cap is high.
+      RENDER_FALLBACK_MINUTES: "6000"
+      ENGINE_JOB_REPO: ${{ github.repository }}
+      LOCK_CHECK_TOKEN: ${{ github.token }}
+      TZ: Asia/Kolkata
+    steps:
+      - name: The engine's code (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - name: ffmpeg and fonts
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core fonts-noto-color-emoji > /dev/null
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: whisper.cpp and its model (cached)
+        id: whisper
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.local/bin/whisper-cli
+            models/ggml-base.en.bin
+          key: whisper-v1.9.6-base-en-${{ runner.os }}
+      - name: Build whisper.cpp
+        if: steps.whisper.outputs.cache-hit != 'true'
+        run: |
+          git clone -q --depth 1 --branch v1.9.6 https://github.com/ggml-org/whisper.cpp /tmp/whisper
+          cmake -S /tmp/whisper -B /tmp/whisper/build -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF -DWHISPER_BUILD_TESTS=OFF > /dev/null
+          cmake --build /tmp/whisper/build --config Release -j "$(nproc)" --target whisper-cli > /dev/null
+          mkdir -p ~/.local/bin models
+          install -m 755 /tmp/whisper/build/bin/whisper-cli ~/.local/bin/whisper-cli
+          curl -fsSL -o models/ggml-base.en.bin https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-base.en.bin
+      - run: echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Claude Code (for the brains that run on your Claude plan)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        run: npm install -g @anthropic-ai/claude-code > /dev/null 2>&1
+      - name: Google sign-in (YouTube uploads)
+        env:
+          GOOGLE_TOKEN_ENC: ${{ secrets.GOOGLE_TOKEN_ENC }}
+        run: |
+          test -n "$GOOGLE_TOKEN_ENC" || { echo "::error::The GOOGLE_TOKEN_ENC secret is missing here (RENDER.md, engine runs)."; exit 1; }
+          printf '%s' "$GOOGLE_TOKEN_ENC" > "$RUNNER_TEMP/google-token.enc"
+          echo "GOOGLE_TOKEN_FILE=$RUNNER_TEMP/google-token.enc" >> "$GITHUB_ENV"
+      - name: Run the engine (its output is kept in the engine's storage, not here)
+        run: |
+          set -f
+          input() { jq -r --arg k "$1" '.inputs[$k] // ""' "$GITHUB_EVENT_PATH"; }
+          ARGS=""
+          if [ "$(input daily)" = "true" ]; then ARGS="$ARGS --daily"; fi
+          if [ "$(input post)" = "true" ]; then ARGS="$ARGS --post"; fi
+          if [ "$(input metrics)" = "true" ]; then ARGS="$ARGS --metrics"; fi
+          if [ "$(input track)" = "true" ]; then ARGS="$ARGS --track"; fi
+          THEN="$(input then)"
+          if [ -n "$THEN" ]; then ARGS="$ARGS -- $THEN"; fi
+          LOG="$RUNNER_TEMP/engine.log"
+          { echo "Reason: $(input reason)"; echo "Options:$ARGS"; } > "$LOG"
+          set +e
+          pnpm --silent cloud run $ARGS >> "$LOG" 2>&1
+          code=$?
+          set -e
+          pnpm --silent cloud save-log "$LOG" > /dev/null 2>&1 || echo "::warning::Couldn't keep this run's log in the engine's storage."
+          rm -f "$LOG"
+          if [ "$code" -ne 0 ]; then echo "::error::The engine's run failed (exit $code). Its log is in the engine's storage: pnpm cloud logs."; exit "$code"; fi
+          echo "The engine's run finished."

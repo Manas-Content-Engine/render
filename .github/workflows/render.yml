@@ -19,11 +19,11 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
-      GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
-      ENGINE_TOKEN_KEY: ${{ secrets.ENGINE_TOKEN_KEY }}
+      # The only secret here: it checks out the engine and opens only the render hand-over in the engine's storage.
       RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
       FACTORY_REPO: Manas-Content-Engine/factory
+      # The engine's own runs are in this repo too (engine-job.yml), so it starts them here.
+      ENGINE_JOB_REPO: ${{ github.repository }}
       LOG_LEVEL: warn
     steps:
       - name: The engine's code (private)
@@ -46,12 +46,5 @@ jobs:
           path: packages/templates/node_modules/.remotion
           key: remotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --silent browser > /dev/null
-      - name: Google sign-in for Drive
-        env:
-          GOOGLE_TOKEN_ENC: ${{ secrets.GOOGLE_TOKEN_ENC }}
-        run: |
-          test -n "$GOOGLE_TOKEN_ENC" || { echo "::error::GOOGLE_TOKEN_ENC is missing. Run pnpm engine online render-repo on the laptop."; exit 1; }
-          printf '%s' "$GOOGLE_TOKEN_ENC" > "$RUNNER_TEMP/google-token.enc"
-          echo "GOOGLE_TOKEN_FILE=$RUNNER_TEMP/google-token.enc" >> "$GITHUB_ENV"
       - name: Render
         run: pnpm --silent cloud render
