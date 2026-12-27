@@ -1,0 +1,49 @@
+name: online-deploy
+# Deploys the online dashboard (the engine's apps/online) to Cloudflare Workers from here, while the private repo's
+# Actions can't run. It keeps every secret the dashboard already has, and gives it this repo's render bridge token
+# as GITHUB_RUN_TOKEN, so the dashboard can start the engine's runs in this repo (wrangler.jsonc: GITHUB_RUN_REPO).
+# Prints nothing of the deploy: its output stays in the runner. Started by hand (Actions → online-deploy → Run).
+on:
+  workflow_dispatch:
+concurrency:
+  group: online-deploy
+  cancel-in-progress: true
+permissions:
+  contents: read
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: The engine's code (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile --reporter=silent
+      - name: Build the dashboard UI
+        run: pnpm --silent --filter @ce/web build > /dev/null 2>&1 || { echo "::error::The dashboard's UI didn't build."; exit 1; }
+      - name: Deploy to Cloudflare
+        working-directory: apps/online
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RUN_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+        run: |
+          CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"; export CLOUDFLARE_ACCOUNT_ID
+          CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"; export CLOUDFLARE_API_TOKEN
+          test -n "$CLOUDFLARE_API_TOKEN" && test -n "$CLOUDFLARE_ACCOUNT_ID" || { echo "::error::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is missing in this repo's secrets."; exit 1; }
+          test -n "$RUN_TOKEN" || { echo "::error::RENDER_BRIDGE_TOKEN is missing in this repo's secrets."; exit 1; }
+          # The engine's storage: fills in the two D1 databases' ids. Without them the dashboard would lose its storage,
+          # so this deploy stops instead of going out without it.
+          node scripts/d1-ids.mjs > "$RUNNER_TEMP/d1.log" 2>&1 || { echo "::error::Couldn't read the D1 databases (the token needs Account · D1 · Edit)."; exit 1; }
+          grep -q '"database_id"' wrangler.jsonc || { echo "::error::The token can't reach the D1 databases (it needs Account · D1 · Edit), so nothing was deployed."; exit 1; }
+          printf '%s' "$RUN_TOKEN" | npx --yes wrangler@4 secret put GITHUB_RUN_TOKEN > "$RUNNER_TEMP/secret.log" 2>&1 || { echo "::error::Cloudflare refused to set GITHUB_RUN_TOKEN (the token needs Workers Scripts · Edit)."; exit 1; }
+          npx --yes wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "::error::Cloudflare refused the deploy."; grep -oE '\[code: [0-9]+\]' "$RUNNER_TEMP/deploy.log" | head -3; exit 1; }
+          echo "The online dashboard is deployed and starts the engine's runs in this repo."

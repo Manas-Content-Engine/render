@@ -1,5 +1,5 @@
 # render
 
-Renders videos for a private content engine on GitHub's public runners. This repo holds only the workflow: the
-engine checks out its own (private) code at run time, renders what it handed over through Google Drive, and
-starts the engine again. Run logs name renders by a hash only.
+Runs a private content engine on GitHub's public runners. This repo holds only workflows: each one checks out the
+engine's own (private) code at run time with a token. Run logs print nothing of the engine: renders and clips are
+named by a hash only, and the engine's runs say only whether they finished. Their output is kept privately.
