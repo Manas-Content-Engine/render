@@ -16,7 +16,7 @@ jobs:
           KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
         run: |
           u=$(printf %s "$KAGGLE_USERNAME" | tr -d '[:space:]'); echo "::add-mask::$u"; echo "KAGGLE_USERNAME=$u" >> "$GITHUB_ENV"
-      - run: pip install -q --upgrade kaggle
+      - run: pip install -q --upgrade kaggle # look 2
       - run: |
           for k in ce-sample ce-sample-a ce-sample-b ce-sample-models ce-motion; do
             echo "$k $(kaggle kernels status "$KAGGLE_USERNAME/$k" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued|not found|404|403|denied' | head -1)"
