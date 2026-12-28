@@ -1,0 +1,22 @@
+name: sample
+# One-off sample runs for the history videos, on their own branch. MODE probe: WanGP's own model list and guides, so
+# the sample uses models that fit Kaggle's free GPU. Files go to a draft release, which only people who can write here see.
+on:
+  push:
+    branches: [claude/project-thread-e80lwn]
+    paths: ['.github/workflows/sample.yml']
+permissions:
+  contents: write
+jobs:
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - run: |
+          git clone -q --depth 1 https://github.com/deepbeepmeep/Wan2GP.git w
+          cd w && git rev-parse HEAD > COMMIT
+          find . -type f \( -name '*.md' -o -name '*.json' -o -name '*handler*.py' -o -name 'definitions*.py' -o -name '*config*.py' \) -size -400k -not -path './.git/*' > ../list
+          tar czf "$RUNNER_TEMP/probe.tgz" -T ../list COMMIT; ls -la "$RUNNER_TEMP/probe.tgz"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "sample-$GITHUB_RUN_ID" "$RUNNER_TEMP"/probe.tgz --draft --title "sample-$GITHUB_RUN_ID" --notes "" -R "$GITHUB_REPOSITORY" > /dev/null
