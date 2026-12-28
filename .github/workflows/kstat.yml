@@ -8,10 +8,14 @@ jobs:
   kstat:
     runs-on: ubuntu-latest
     env:
-      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
     steps:
+      - name: Kaggle name without the line breaks its secret carries
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          u=$(printf %s "$KAGGLE_USERNAME" | tr -d '[:space:]'); echo "::add-mask::$u"; echo "KAGGLE_USERNAME=$u" >> "$GITHUB_ENV"
       - run: pip install -q --upgrade kaggle
       - run: |
           for k in ce-sample ce-sample-a ce-sample-b ce-sample-models ce-motion; do
