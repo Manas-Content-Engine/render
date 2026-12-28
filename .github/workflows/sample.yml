@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [a, b]
+        n: [b]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
@@ -41,7 +41,16 @@ jobs:
           [ "${{ matrix.n }}" = a ] && [ -n "$OLD" ] && (kaggle kernels delete "$KAGGLE_USERNAME/$OLD" -y > /dev/null 2>&1 && echo "old try removed" || echo "old try not removed")
           [ "${{ matrix.n }}" = b ] && sleep 60
           python3 samples/otis/build.py "samples/$RUN" "$RUNNER_TEMP/k" "$KAGGLE_USERNAME"
-          python3 motion/kaggle/push.py "$RUNNER_TEMP/k" NvidiaTeslaT4
+          # Kaggle runs at most two GPU scripts at once: when both places are taken, wait for one (up to 2 hours).
+          ok=0
+          for t in $(seq 1 60); do
+            out=$(python3 motion/kaggle/push.py "$RUNNER_TEMP/k" NvidiaTeslaT4 2>&1) && { echo "$out" | tail -1; ok=1; break; }
+            echo "$out" | tail -1 | cut -c1-160
+            echo "$out" | grep -q "session count" || exit 2
+            [ $((t % 5)) = 1 ] && for k in ce-sample ce-sample-a ce-sample-b ce-motion; do echo "$k $(kaggle kernels status "$KAGGLE_USERNAME/$k" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued|not found|404' | head -1)"; done
+            sleep 120
+          done
+          [ $ok = 1 ]
           sleep 60
       - name: Wait
         run: |
