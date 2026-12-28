@@ -9,15 +9,19 @@ on:
     paths: ['.github/workflows/sample.yml']
 permissions:
   contents: write
-concurrency:
-  group: sample
 jobs:
   sample:
+    strategy:
+      fail-fast: false
+      matrix:
+        n: [a, b]
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
       MODE: run
-      RUN: otis/run1.json
+      RUN: otis/run2${{ matrix.n }}.json
+      SLUG: ce-sample-${{ matrix.n }}
+      OLD: ce-sample
       REF: claude/project-thread-e80lwn
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
@@ -33,13 +37,16 @@ jobs:
       - name: Start on Kaggle
         if: env.MODE == 'run'
         run: |
+          # The first try is replaced: its script (this branch's own) is deleted, which also stops it.
+          [ "${{ matrix.n }}" = a ] && [ -n "$OLD" ] && (kaggle kernels delete "$KAGGLE_USERNAME/$OLD" -y > /dev/null 2>&1 && echo "old try removed" || echo "old try not removed")
+          [ "${{ matrix.n }}" = b ] && sleep 60
           python3 samples/otis/build.py "samples/$RUN" "$RUNNER_TEMP/k" "$KAGGLE_USERNAME"
           python3 motion/kaggle/push.py "$RUNNER_TEMP/k" NvidiaTeslaT4
           sleep 60
       - name: Wait
         run: |
           for i in $(seq 1 215); do
-            s=$(kaggle kernels status "$KAGGLE_USERNAME/ce-sample" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued' | head -1)
+            s=$(kaggle kernels status "$KAGGLE_USERNAME/$SLUG" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued' | head -1)
             [ $((i % 10)) = 1 ] && echo "$(date -u +%H:%M) $s"
             case "$s" in cancel|error|complete) echo "ended: $s"; break;; esac
             sleep 90
@@ -48,7 +55,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p "$RUNNER_TEMP/o" && kaggle kernels output "$KAGGLE_USERNAME/ce-sample" -p "$RUNNER_TEMP/o" --force > /dev/null 2>&1 || echo "output not complete"
+          mkdir -p "$RUNNER_TEMP/o" && kaggle kernels output "$KAGGLE_USERNAME/$SLUG" -p "$RUNNER_TEMP/o" --force > /dev/null 2>&1 || echo "output not complete"
           find "$RUNNER_TEMP/o" -type f | wc -l
           tar czf "$RUNNER_TEMP/sample.tgz" -C "$RUNNER_TEMP/o" .
-          gh release create "sample-$GITHUB_RUN_ID" "$RUNNER_TEMP/sample.tgz" --draft --title "sample-$GITHUB_RUN_ID" --notes "" -R "$GITHUB_REPOSITORY" > /dev/null
+          gh release create "sample-$GITHUB_RUN_ID-${{ matrix.n }}" "$RUNNER_TEMP/sample.tgz" --draft --title "sample-$GITHUB_RUN_ID-${{ matrix.n }}" --notes "" -R "$GITHUB_REPOSITORY" > /dev/null
