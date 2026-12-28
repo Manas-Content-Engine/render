@@ -20,7 +20,7 @@ jobs:
     env:
       MODE: run
       RUN: otis/run2${{ matrix.n }}.json
-      SLUG: ce-sample-${{ matrix.n }}
+      SLUG: ce-sample-models
       OLD: ce-sample
       REF: claude/project-thread-e80lwn
       KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
@@ -45,9 +45,9 @@ jobs:
           ok=0
           for t in $(seq 1 60); do
             out=$(python3 motion/kaggle/push.py "$RUNNER_TEMP/k" NvidiaTeslaT4 2>&1) && { echo "$out" | tail -1; ok=1; break; }
-            echo "$out" | tail -1 | cut -c1-160
+            echo "$out" | tail -1 | cut -c1-420
             echo "$out" | grep -q "session count" || exit 2
-            [ $((t % 5)) = 1 ] && for k in ce-sample ce-sample-a ce-sample-b ce-motion; do echo "$k $(kaggle kernels status "$KAGGLE_USERNAME/$k" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued|not found|404' | head -1)"; done
+            [ $((t % 5)) = 1 ] && for k in ce-sample ce-sample-a ce-sample-b ce-sample-models ce-motion; do echo "$k $(kaggle kernels status "$KAGGLE_USERNAME/$k" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued|not found|404' | head -1)"; done
             sleep 120
           done
           [ $ok = 1 ]
