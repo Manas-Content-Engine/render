@@ -14,19 +14,25 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        n: [b]
+        include:
+          - {n: a, slug: ce-sample-a, mode: collect}
+          - {n: b, slug: ce-sample-models, mode: run}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     env:
-      MODE: run
+      MODE: ${{ matrix.mode }}
       RUN: otis/run2${{ matrix.n }}.json
-      SLUG: ce-sample-models
+      SLUG: ${{ matrix.slug }}
       OLD: ce-sample
       REF: claude/project-thread-e80lwn
-      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
       KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
       KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
     steps:
+      - name: Kaggle name without the line breaks its secret carries
+        env:
+          KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+        run: |
+          u=$(printf %s "$KAGGLE_USERNAME" | tr -d '[:space:]'); echo "::add-mask::$u"; echo "KAGGLE_USERNAME=$u" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           repository: Manas-Content-Engine/factory
@@ -38,8 +44,8 @@ jobs:
         if: env.MODE == 'run'
         run: |
           # The first try is replaced: its script (this branch's own) is deleted, which also stops it.
-          [ "${{ matrix.n }}" = a ] && [ -n "$OLD" ] && (kaggle kernels delete "$KAGGLE_USERNAME/$OLD" -y > /dev/null 2>&1 && echo "old try removed" || echo "old try not removed")
-          [ "${{ matrix.n }}" = b ] && sleep 60
+          [ -n "$OLD" ] && (kaggle kernels delete "$KAGGLE_USERNAME/$OLD" -y > /dev/null 2>&1 && echo "old try removed" || echo "old try not removed")
+          sleep 20
           python3 samples/otis/build.py "samples/$RUN" "$RUNNER_TEMP/k" "$KAGGLE_USERNAME"
           # Kaggle runs at most two GPU scripts at once: when both places are taken, wait for one (up to 2 hours).
           ok=0
