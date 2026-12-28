@@ -1,0 +1,19 @@
+name: kstat
+on:
+  push:
+    branches: [claude/project-thread-e80lwn]
+    paths: [.github/workflows/kstat.yml]
+permissions: {}
+jobs:
+  kstat:
+    runs-on: ubuntu-latest
+    env:
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
+    steps:
+      - run: pip install -q --upgrade kaggle
+      - run: |
+          for k in ce-sample ce-sample-a ce-sample-b ce-sample-models ce-motion; do
+            echo "$k $(kaggle kernels status "$KAGGLE_USERNAME/$k" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued|not found|404|403|denied' | head -1)"
+          done
