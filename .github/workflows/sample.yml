@@ -1,22 +1,54 @@
 name: sample
-# One-off sample runs for the history videos, on their own branch. MODE probe: WanGP's own model list and guides, so
-# the sample uses models that fit Kaggle's free GPU. Files go to a draft release, which only people who can write here see.
+# Sample runs for the history videos, on their own branch: builds one private Kaggle script from the engine's own
+# runner and this sample's shot list (both in the private repo), runs it on a free T4 and waits. MODE collect only
+# fetches the last run. The log shows states and counts only; files go to a draft release, which only people who can
+# write here see.
 on:
   push:
     branches: [claude/project-thread-e80lwn]
     paths: ['.github/workflows/sample.yml']
 permissions:
   contents: write
+concurrency:
+  group: sample
 jobs:
   sample:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 350
+    env:
+      MODE: run
+      RUN: otis/run1.json
+      REF: claude/project-thread-e80lwn
+      KAGGLE_USERNAME: ${{ secrets.KAGGLE_USERNAME }}
+      KAGGLE_API_TOKEN: ${{ secrets.KAGGLE_API_TOKEN }}
+      KAGGLE_KEY: ${{ secrets.KAGGLE_KEY }}
     steps:
-      - run: |
-          git clone -q --depth 1 https://github.com/deepbeepmeep/Wan2GP.git w
-          cd w && git rev-parse HEAD > COMMIT
-          find . -type f \( -name '*.md' -o -name '*.json' -o -name '*handler*.py' -o -name 'definitions*.py' -o -name '*config*.py' \) -size -400k -not -path './.git/*' > ../list
-          tar czf "$RUNNER_TEMP/probe.tgz" -T ../list COMMIT; ls -la "$RUNNER_TEMP/probe.tgz"
-      - env:
+      - uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          ref: ${{ env.REF }}
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+      - run: pip install -q --upgrade kaggle
+      - name: Start on Kaggle
+        if: env.MODE == 'run'
+        run: |
+          python3 samples/otis/build.py "samples/$RUN" "$RUNNER_TEMP/k" "$KAGGLE_USERNAME"
+          python3 motion/kaggle/push.py "$RUNNER_TEMP/k" NvidiaTeslaT4
+          sleep 60
+      - name: Wait
+        run: |
+          for i in $(seq 1 215); do
+            s=$(kaggle kernels status "$KAGGLE_USERNAME/ce-sample" 2>&1 | tr 'A-Z' 'a-z' | grep -oE 'cancel|error|complete|running|queued' | head -1)
+            [ $((i % 10)) = 1 ] && echo "$(date -u +%H:%M) $s"
+            case "$s" in cancel|error|complete) echo "ended: $s"; break;; esac
+            sleep 90
+          done
+      - name: Files
+        env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "sample-$GITHUB_RUN_ID" "$RUNNER_TEMP"/probe.tgz --draft --title "sample-$GITHUB_RUN_ID" --notes "" -R "$GITHUB_REPOSITORY" > /dev/null
+        run: |
+          mkdir -p "$RUNNER_TEMP/o" && kaggle kernels output "$KAGGLE_USERNAME/ce-sample" -p "$RUNNER_TEMP/o" --force > /dev/null 2>&1 || echo "output not complete"
+          find "$RUNNER_TEMP/o" -type f | wc -l
+          tar czf "$RUNNER_TEMP/sample.tgz" -C "$RUNNER_TEMP/o" .
+          gh release create "sample-$GITHUB_RUN_ID" "$RUNNER_TEMP/sample.tgz" --draft --title "sample-$GITHUB_RUN_ID" --notes "" -R "$GITHUB_REPOSITORY" > /dev/null
