@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      JOB: otis_sample
+      JOB: usa_sodhouse
       REF: claude/project-thread-e80lwn
     steps:
       - name: The job file (private)
