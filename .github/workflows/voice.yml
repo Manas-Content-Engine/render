@@ -1,0 +1,39 @@
+name: voice
+# Speaks one job file from a branch of the private engine repo with Gemini's free voices. This repo is public, so the
+# log shows only status codes and lengths, and the audio goes to a draft release, which only people who can write to
+# this repo can see. To speak another file, change JOB (and REF) below and push this branch.
+on:
+  push:
+    branches: [claude/project-thread-2ej7wc]
+    paths: ['.github/workflows/voice.yml']
+permissions:
+  contents: write   # makes the draft release
+jobs:
+  voice:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      JOB: usa_niagara
+      REF: claude/project-thread-2ej7wc
+    steps:
+      - name: The job file (private)
+        uses: actions/checkout@v4
+        with:
+          repository: Manas-Content-Engine/factory
+          ref: ${{ env.REF }}
+          token: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          persist-credentials: false
+          sparse-checkout: voice-jobs
+      - name: Speak
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          JOBS="voice-jobs/$JOB.json" OUTDIR="$RUNNER_TEMP/out" python3 -u voice-jobs/tts_render.py
+      - name: Keep the audio in a draft release
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls "$RUNNER_TEMP"/out/*.wav > /dev/null 2>&1 || exit 0
+          gh release create "voice-$GITHUB_RUN_ID" "$RUNNER_TEMP"/out/*.wav --draft --title "voice-$GITHUB_RUN_ID" --notes "" -R "$GITHUB_REPOSITORY" > /dev/null
