@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
-      JOB: part8
+      JOB: longfilm
       REF: claude/project-thread-ke4t72
     steps:
       - name: The job file (private)
