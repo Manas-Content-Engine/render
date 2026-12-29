@@ -35,6 +35,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RUN_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          # Optional: the Telegram bot that sends finished videos for a yes or no.
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
         run: |
           CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"; export CLOUDFLARE_ACCOUNT_ID
           CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"; export CLOUDFLARE_API_TOKEN
@@ -45,5 +47,9 @@ jobs:
           node scripts/d1-ids.mjs > "$RUNNER_TEMP/d1.log" 2>&1 || { echo "::error::Couldn't read the D1 databases (the token needs Account · D1 · Edit)."; exit 1; }
           grep -q '"database_id"' wrangler.jsonc || { echo "::error::The token can't reach the D1 databases (it needs Account · D1 · Edit), so nothing was deployed."; exit 1; }
           printf '%s' "$RUN_TOKEN" | npx --yes wrangler@4 secret put GITHUB_RUN_TOKEN > "$RUNNER_TEMP/secret.log" 2>&1 || { echo "::error::Cloudflare refused to set GITHUB_RUN_TOKEN (the token needs Workers Scripts · Edit)."; exit 1; }
+          TELEGRAM_BOT_TOKEN="$(printf '%s' "$TELEGRAM_BOT_TOKEN" | tr -d '[:space:]')"
+          if test -n "$TELEGRAM_BOT_TOKEN"; then
+            printf '%s' "$TELEGRAM_BOT_TOKEN" | npx --yes wrangler@4 secret put TELEGRAM_BOT_TOKEN > "$RUNNER_TEMP/telegram.log" 2>&1 || { echo "::error::Cloudflare refused to set TELEGRAM_BOT_TOKEN."; exit 1; }
+          fi
           npx --yes wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "::error::Cloudflare refused the deploy."; grep -oE '\[code: [0-9]+\]' "$RUNNER_TEMP/deploy.log" | head -3; exit 1; }
           echo "The online dashboard is deployed and starts the engine's runs in this repo."
