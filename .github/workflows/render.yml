@@ -18,8 +18,16 @@ jobs:
   render:
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    # Three runners side by side, so the day's three videos are drawn at once.
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
     env:
-      # The only secret here: it checks out the engine and opens only the render hand-over in the engine's storage.
+      RENDER_SHARD: ${{ matrix.shard }}/3
+      # For 3D stories Claude writes and checks the scenes (the Claude plan's sign-in, as engine-job uses).
+      CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+      # Checks out the engine and opens only the render hand-over in the engine's storage.
       RENDER_BRIDGE_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
       FACTORY_REPO: Manas-Content-Engine/factory
       # The engine's own runs are in this repo too (engine-job.yml), so it starts them here.
@@ -46,5 +54,8 @@ jobs:
           path: packages/templates/node_modules/.remotion
           key: remotion-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - run: pnpm --silent browser > /dev/null
+      - name: Claude Code (writes the 3D stories' scenes)
+        if: env.CLAUDE_CODE_OAUTH_TOKEN != ''
+        run: npm install -g @anthropic-ai/claude-code > /dev/null 2>&1
       - name: Render
         run: pnpm --silent cloud render
