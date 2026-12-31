@@ -1,7 +1,8 @@
 name: online-deploy
 # Deploys the online dashboard (the engine's apps/online) to Cloudflare Workers from here, while the private repo's
 # Actions can't run. It keeps every secret the dashboard already has, and gives it this repo's render bridge token
-# as GITHUB_RUN_TOKEN, so the dashboard can start the engine's runs in this repo (wrangler.jsonc: GITHUB_RUN_REPO).
+# as GITHUB_RUN_TOKEN, so the dashboard can start the engine's runs in this repo (wrangler.jsonc: GITHUB_RUN_REPO). The
+# Meta app's keys, when this repo has them, go to the dashboard too.
 # Prints nothing of the deploy: its output stays in the runner. Started by hand (Actions → online-deploy → Run).
 on:
   workflow_dispatch:
@@ -35,6 +36,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           RUN_TOKEN: ${{ secrets.RENDER_BRIDGE_TOKEN }}
+          # Your Meta app and its two sign-in configurations, for Connect Instagram and Facebook (the engine's README, 5c).
+          META_APP_ID: ${{ secrets.META_APP_ID }}
+          META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
+          META_INSTAGRAM_CONFIG_ID: ${{ secrets.META_INSTAGRAM_CONFIG_ID }}
+          META_FACEBOOK_CONFIG_ID: ${{ secrets.META_FACEBOOK_CONFIG_ID }}
+          FACEBOOK_APP_ID: ${{ secrets.FACEBOOK_APP_ID }}
+          FACEBOOK_APP_SECRET: ${{ secrets.FACEBOOK_APP_SECRET }}
         run: |
           CLOUDFLARE_ACCOUNT_ID="$(printf '%s' "$CLOUDFLARE_ACCOUNT_ID" | tr -d '[:space:]')"; export CLOUDFLARE_ACCOUNT_ID
           CLOUDFLARE_API_TOKEN="$(printf '%s' "$CLOUDFLARE_API_TOKEN" | tr -d '[:space:]')"; export CLOUDFLARE_API_TOKEN
@@ -45,5 +53,12 @@ jobs:
           node scripts/d1-ids.mjs > "$RUNNER_TEMP/d1.log" 2>&1 || { echo "::error::Couldn't read the D1 databases (the token needs Account · D1 · Edit)."; exit 1; }
           grep -q '"database_id"' wrangler.jsonc || { echo "::error::The token can't reach the D1 databases (it needs Account · D1 · Edit), so nothing was deployed."; exit 1; }
           printf '%s' "$RUN_TOKEN" | npx --yes wrangler@4 secret put GITHUB_RUN_TOKEN > "$RUNNER_TEMP/secret.log" 2>&1 || { echo "::error::Cloudflare refused to set GITHUB_RUN_TOKEN (the token needs Workers Scripts · Edit)."; exit 1; }
+          # Only the ones filled in here are sent, so an empty one never wipes what the dashboard has.
+          for name in META_APP_ID META_APP_SECRET META_INSTAGRAM_CONFIG_ID META_FACEBOOK_CONFIG_ID FACEBOOK_APP_ID FACEBOOK_APP_SECRET; do
+            value="$(printf '%s' "${!name}" | tr -d '[:space:]')"
+            [ -n "$value" ] || continue
+            printf '%s' "$value" | npx --yes wrangler@4 secret put "$name" > "$RUNNER_TEMP/secret.log" 2>&1 || { echo "::error::Cloudflare refused to set $name."; exit 1; }
+            echo "Set $name on the dashboard."
+          done
           npx --yes wrangler@4 deploy > "$RUNNER_TEMP/deploy.log" 2>&1 || { echo "::error::Cloudflare refused the deploy."; grep -oE '\[code: [0-9]+\]' "$RUNNER_TEMP/deploy.log" | head -3; exit 1; }
           echo "The online dashboard is deployed and starts the engine's runs in this repo."
